@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+data/
+plots/
+dashboard/pump_data.js
+gemini-code-*.txt

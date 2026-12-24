@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Centrifugal Pump Digital Twin</title>
+<meta name="claude:search" content="An interactive 3D dashboard of a centrifugal pump digital twin. Viewers replay 30 days of pump sensor data or run a live simulation, watching the impeller spin, the bearing housing change colour with heat and cavitation bubbles appear, alongside gauges, status tiles, trend charts, an event log and optional synthesised pump sounds. It resembles an industrial control-room HMI for predictive maintenance.">
+<style>
+  :root {
+    --bg: #eef0f2; --panel: #ffffff; --ink: #191919; --ink-2: #5c6066; --line: #d9dce0;
+    --accent: #257de0; --crit: #d64545;
+    --good: #2e9e5b; --warn: #b7791f; --serious: #dd6b20;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  #clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  .badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #fff4d6; color: #7a5600; border: 1px solid #f0d48a; }
+  .badge[hidden] { display: none; }
+  .modes { display: flex; flex: none; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .modes button { border: 0; border-radius: 0; padding: 5px 12px; font-size: 13px; white-space: nowrap; }
+  .modes button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  main {
+    display: grid; gap: 12px; padding: 12px 20px; height: calc(100vh - 112px); min-height: 660px;
+    grid-template-columns: 1fr 290px; grid-template-rows: auto minmax(0, 1fr) 180px;
+    grid-template-areas: "status gauges" "scene gauges" "trends log";
+  }
+  #status { grid-area: status; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .tile .label { font-size: 12px; color: var(--ink-2); }
+  .tile .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .sub { font-size: 12px; color: var(--ink-2); margin-top: 2px; min-height: 15px; }
+  .tile.good { border-left-color: var(--good); }
+  .tile.warning { border-left-color: var(--warn); }
+  .tile.serious { border-left-color: var(--serious); }
+  .tile.critical { border-left-color: var(--crit); }
+  #trends { grid-area: trends; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .trend { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; }
+  .trend .label { font-size: 12px; color: var(--ink-2); }
+  .trend canvas { flex: 1 1 0; height: 0; min-height: 0; width: 100%; }
+  #log { grid-area: log; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; overflow-y: auto; }
+  #log h2 { font-size: 12px; font-weight: 400; color: var(--ink-2); margin: 0 0 6px; }
+  #log ol { list-style: none; margin: 0; padding: 0; }
+  #log li { font-size: 12px; padding: 4px 0; border-top: 1px solid #eef0f2; display: grid; grid-template-columns: 70px 1fr; gap: 6px; }
+  #log time { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .lvl { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; margin-right: 4px; }
+  .lvl.info { color: var(--ink-2); } .lvl.warning { color: var(--warn); } .lvl.serious { color: var(--serious); } .lvl.critical { color: var(--crit); }
+  #scene-wrap { grid-area: scene; position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  #scene { width: 100%; height: 100%; display: block; }
+  .part-label { position: absolute; left: 0; top: 0; pointer-events: none; font-size: 12px; font-weight: 600; color: var(--ink); background: rgba(255,255,255,.88); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; white-space: nowrap; transform: translate(-50%, -100%); }
+  .part-label::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 8px; background: var(--ink-2); }
+  #labels-btn { position: absolute; top: 10px; right: 10px; font-size: 13px; padding: 4px 12px; }
+  #scene-note { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--ink-2); }
+  #gauges { grid-area: gauges; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
+  .gauge { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; }
+  .gauge .label { font-size: 12px; color: var(--ink-2); display: flex; justify-content: space-between; }
+  .gauge .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 0 0 4px; }
+  .gauge .value small { font-size: 13px; font-weight: 400; color: var(--ink-2); margin-left: 4px; }
+  .bar { position: relative; height: 8px; background: #e7e9ec; border-radius: 4px; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
+  .bar .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+  .gauge .sub { font-size: 12px; color: var(--ink-2); margin-top: 3px; }
+  .gauge.alert .value { color: var(--crit); }
+  footer { display: flex; align-items: center; gap: 14px; padding: 0 20px 14px; }
+  button, select { font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+  #play { min-width: 90px; background: var(--accent); color: #fff; border-color: var(--accent); }
+  #timeline { flex: 1; }
+  #sound { min-width: 120px; }
+  #volume { width: 90px; }
+  #day-label { min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <h1>Centrifugal Pump Digital Twin</h1>
+  <div class="modes" role="group" aria-label="Data source">
+    <button id="mode-replay" aria-pressed="true">Replay 30 days</button>
+    <button id="mode-live" aria-pressed="false">Live simulation</button>
+  </div>
+  <span id="baseline-badge" class="badge">Baseline learning (days 0–3): verdicts not yet trusted</span>
+  <span id="clock">—</span>
+</header>
+
+<main>
+  <section id="status" aria-label="Twin status">
+    <div class="tile" id="t-health"><div class="label">Health index</div><div class="value"></div><div class="sub"></div></div>
+    <div class="tile" id="t-diag"><div class="label">Twin diagnosis</div><div class="value"></div><div class="sub"></div></div>
+    <div class="tile" id="t-warn"><div class="label">Bearing early warning</div><div class="value"></div><div class="sub"></div></div>
+    <div class="tile" id="t-rul"><div class="label">Bearing RUL</div><div class="value"></div><div class="sub"></div></div>
+    <div class="tile" id="t-valid"><div class="label">Sensor validation</div><div class="value"></div><div class="sub"></div></div>
+  </section>
+  <div id="scene-wrap">
+    <canvas id="scene"></canvas>
+    <div id="part-labels"></div>
+    <button id="labels-btn" aria-pressed="true">🏷 Labels on</button>
+    <div id="scene-note">Drag to rotate · scroll to zoom · impeller shown slowed down; shake and fault sounds exaggerated, for clarity</div>
+  </div>
+  <div id="gauges"></div>
+  <section id="trends" aria-label="Last 24 hours">
+    <div class="trend"><div class="label">Bearing temp drift, last 24 h (°C above expected)</div><canvas id="tr-drift"></canvas></div>
+    <div class="trend"><div class="label">Vibration, last 24 h (mm/s RMS)</div><canvas id="tr-vib"></canvas></div>
+    <div class="trend"><div class="label">Head, last 24 h (m): <b style="color:#257de0">measured</b> vs <b style="color:#5c6066">expected</b></div><canvas id="tr-head"></canvas></div>
+  </section>
+  <section id="log" aria-label="Event log"><h2>Event log (newest first)</h2><ol id="log-list"></ol></section>
+</main>
+
+<footer>
+  <button id="play">▶ Play</button>
+  <label>Speed
+    <select id="speed">
+      <option value="1">10 min / s</option>
+      <option value="6" selected>1 hour / s</option>
+      <option value="36">6 hours / s</option>
+      <option value="144">1 day / s</option>
+    </select>
+  </label>
+  <button id="sound">🔇 Sound off</button>
+  <input id="volume" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="Volume">
+  <input id="timeline" type="range" min="0" value="0" step="1">
+  <span id="day-label">Day 0.0</span>
+</footer>
+
+<script src="pump_data.js"></script>
+<script src="twin_live.js"></script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const REPLAY = window.PUMP_DATA;
+const META = REPLAY.meta;
+let DATA = REPLAY;
+let S = DATA.series;
+let ROWS = META.rows;
+const READINGS_PER_DAY = 24 * 60 / META.step_minutes;
+const BASELINE_DAYS = 3;
+const LIVE_SCALE_ROWS = 30 * 24 * 60 / META.step_minutes;
+
+const GAUGES = [
+  { key: "flow_m3h", label: "Flow", unit: "m³/h", max: 320, mark: META.bep_flow_m3h, markLabel: "BEP" },
+  { key: "head_m", label: "Differential head", unit: "m", max: 80, expected: "exp_head_m" },
+  { key: "speed_rpm", label: "Speed", unit: "rpm", max: 1600, mark: META.rated_speed_rpm, markLabel: "rated" },
+  { key: "bearing_temp_c", label: "Bearing temperature", unit: "°C", max: 110, expected: "exp_bearing_temp_c" },
+  { key: "vib_mms", label: "Vibration (RMS)", unit: "mm/s", max: 10, mark: META.iso_vib_alarm_mms, markLabel: "ISO C/D", alertAbove: META.iso_vib_alarm_mms },
+];
+
+const gaugeEls = {};
+const gaugeBox = document.getElementById("gauges");
+for (const g of GAUGES) {
+  const el = document.createElement("div");
+  el.className = "gauge";
+  el.innerHTML = `
+    <div class="label"><span>${g.label}</span><span>${g.markLabel ? g.markLabel + " marked" : ""}</span></div>
+    <div class="value">–<small>${g.unit}</small></div>
+    <div class="bar"><div class="fill"></div>${g.mark ? `<div class="mark" style="left:${(g.mark / g.max) * 100}%"></div>` : ""}</div>
+    <div class="sub"></div>`;
+  gaugeBox.appendChild(el);
+  gaugeEls[g.key] = el;
+}
+
+function updateGauges(i) {
+  for (const g of GAUGES) {
+    const el = gaugeEls[g.key];
+    const v = S[g.key][i];
+    el.querySelector(".value").firstChild.textContent = v.toFixed(g.unit === "rpm" ? 0 : 1);
+    el.querySelector(".fill").style.width = `${Math.min(100, (v / g.max) * 100)}%`;
+    el.querySelector(".sub").textContent = g.expected ? `Twin expects ${S[g.expected][i].toFixed(1)} ${g.unit}` : "";
+    el.classList.toggle("alert", g.alertAbove !== undefined && v > g.alertAbove);
+  }
+}
+
+const canvas = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#f6f7f8");
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+camera.position.set(4.2, 2.8, 5.2);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0.2, 0.6, 0);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight("#ffffff", "#9aa0a6", 1.6));
+const sun = new THREE.DirectionalLight("#ffffff", 1.6);
+sun.position.set(4, 8, 5);
+scene.add(sun);
+
+const grid = new THREE.GridHelper(12, 24, "#cfd3d8", "#e3e6e9");
+scene.add(grid);
+
+const metal = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.45, ...extra });
+const MAT = {
+  base: metal("#4b5560"),
+  motor: metal("#2f6db5"),
+  steel: metal("#9aa3ab"),
+  dark: metal("#3a3f45"),
+  casing: metal("#a9b2ba", { transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+  impeller: metal("#c48b3a"),
+  bearing: metal("#2e9e5b"),
+  pipe: metal("#7d868f"),
+};
+
+function cylinderX(radius, length, material, segments = 40) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, segments), material);
+  mesh.rotation.z = Math.PI / 2;
+  return mesh;
+}
+
+const pump = new THREE.Group();
+scene.add(pump);
+
+const baseplate = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.14, 1.3), MAT.base);
+baseplate.position.set(0, 0.07, 0);
+pump.add(baseplate);
+
+const AXIS_Y = 0.75;
+const motor = new THREE.Group();
+motor.position.set(-1.35, AXIS_Y, 0);
+const motorBody = cylinderX(0.5, 1.5, MAT.motor);
+motor.add(motorBody);
+for (let k = 0; k < 18; k++) {
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.12), MAT.motor);
+  const a = (k / 18) * Math.PI * 2;
+  fin.position.set(0, Math.cos(a) * 0.53, Math.sin(a) * 0.53);
+  fin.rotation.x = a;
+  motor.add(fin);
+}
+const fanCover = cylinderX(0.46, 0.25, MAT.dark);
+fanCover.position.x = -0.85;
+motor.add(fanCover);
+const terminalBox = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 0.3), MAT.motor);
+terminalBox.position.set(0.1, 0.6, 0);
+motor.add(terminalBox);
+for (const x of [-0.5, 0.5]) for (const z of [-0.35, 0.35]) {
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, 0.14), MAT.motor);
+  foot.position.set(x, -0.38, z);
+  motor.add(foot);
+}
+pump.add(motor);
+
+const rotor = new THREE.Group();
+rotor.position.set(0, AXIS_Y, 0);
+const shaft = cylinderX(0.05, 2.7, MAT.steel, 16);
+shaft.position.x = 0.6;
+rotor.add(shaft);
+for (const x of [-0.48, -0.3]) {
+  const hub = cylinderX(0.16, 0.16, MAT.dark, 6);
+  hub.position.x = x;
+  rotor.add(hub);
+}
+
+const impeller = new THREE.Group();
+impeller.position.x = 1.62;
+const shroud = cylinderX(0.42, 0.04, MAT.impeller);
+impeller.add(shroud);
+for (let k = 0; k < 6; k++) {
+  const vane = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.035), MAT.impeller);
+  const a = (k / 6) * Math.PI * 2;
+  vane.position.set(0.07, Math.cos(a) * 0.22, Math.sin(a) * 0.22);
+  vane.rotation.x = -a + 0.5;
+  impeller.add(vane);
+}
+const hubNose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 20), MAT.impeller);
+hubNose.rotation.z = -Math.PI / 2;
+hubNose.position.x = 0.14;
+impeller.add(hubNose);
+rotor.add(impeller);
+pump.add(rotor);
+
+const bearingHousing = cylinderX(0.27, 1.05, MAT.bearing);
+bearingHousing.position.set(0.55, AXIS_Y, 0);
+pump.add(bearingHousing);
+const bearingFoot = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.48, 0.5), MAT.dark);
+bearingFoot.position.set(0.55, 0.38, 0);
+pump.add(bearingFoot);
+
+const casing = cylinderX(0.62, 0.42, MAT.casing);
+casing.position.set(1.62, AXIS_Y, 0);
+pump.add(casing);
+const backplate = cylinderX(0.64, 0.05, MAT.steel);
+backplate.position.set(1.4, AXIS_Y, 0);
+pump.add(backplate);
+const casingFoot = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, 0.6), MAT.dark);
+casingFoot.position.set(1.62, 0.22, 0);
+pump.add(casingFoot);
+
+const suction = cylinderX(0.2, 0.9, MAT.pipe);
+suction.position.set(2.25, AXIS_Y, 0);
+pump.add(suction);
+const suctionFlange = cylinderX(0.3, 0.06, MAT.steel);
+suctionFlange.position.set(2.7, AXIS_Y, 0);
+pump.add(suctionFlange);
+const discharge = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.8, 32), MAT.pipe);
+discharge.position.set(1.62, AXIS_Y + 0.95, 0);
+pump.add(discharge);
+const dischargeFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.06, 32), MAT.steel);
+dischargeFlange.position.set(1.62, AXIS_Y + 1.35, 0);
+pump.add(dischargeFlange);
+
+const BUBBLES = 90;
+const bubbleGeo = new THREE.SphereGeometry(0.055, 10, 10);
+const bubbleMat = new THREE.MeshStandardMaterial({ color: "#7fd3ff", emissive: "#1d8fd6", emissiveIntensity: 0.6, transparent: true, opacity: 0.9, roughness: 0.1 });
+const bubbles = Array.from({ length: BUBBLES }, () => {
+  const b = new THREE.Mesh(bubbleGeo, bubbleMat);
+  b.visible = false;
+  b.userData = { life: Math.random() };
+  scene.add(b);
+  return b;
+});
+
+const GREEN = new THREE.Color("#2e9e5b"), AMBER = new THREE.Color("#e5a000"), RED = new THREE.Color("#d64545");
+function bearingColour(drift) {
+  const warn = META.drift_threshold_c, fail = META.failure_drift_c;
+  if (drift <= warn) return GREEN;
+  const t = Math.min(1, (drift - warn) / (fail - warn));
+  return t < 0.5 ? GREEN.clone().lerp(AMBER, t * 2) : AMBER.clone().lerp(RED, (t - 0.5) * 2);
+}
+
+function cavitationIntensity(i) {
+  if (DATA.diagnostic_state[i] !== "cavitation_risk") return 0;
+  return Math.min(1, Math.max(0.3, (1.8 - S.suction_bar[i]) / 1.2));
+}
+
+const VISUAL_REV_PER_S_AT_RATED = 1.2;
+const SHAKE_M_PER_MMS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 0.004;
+const SHAKE_HZ = 6;
+
+const MOTOR_HUM_HZ_AT_RATED = 100;
+const VANES = 6;
+const BPFO_PER_REV = 3.57;
+const START_MS = Date.parse(META.start.replace(" ", "T") + "Z");
+const REPLAY_EVENTS = REPLAY.events.map((e) => ({
+  ...e,
+  row: Math.round((Date.parse(e.time.replace(" ", "T") + "Z") - START_MS) / 60000 / META.step_minutes),
+}));
+let EVENTS = REPLAY_EVENTS;
+
+class PumpSound {
+  constructor() {
+    const ctx = (this.ctx = new AudioContext());
+    this.master = ctx.createGain();
+    this.master.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
+    this.noiseBuffer = this.makeBuffer(2, () => Math.random() * 2 - 1);
+    this.crackleBuffer = this.makeCrackleBuffer();
+
+    this.hum = this.tone("sine", 0.16);
+    this.hum2 = this.tone("sine", 0.05);
+    this.shaft = this.tone("triangle", 0.06);
+    this.blade = this.tone("sawtooth", 0.04, this.filter("lowpass", 700));
+    this.flow = this.loop(this.noiseBuffer, 0.04, this.filter("bandpass", 700, 0.7));
+    this.crackle = this.loop(this.crackleBuffer, 0, this.filter("highpass", 1500));
+    this.grind = this.loop(this.noiseBuffer, 0, this.filter("bandpass", 2800, 4));
+
+    this.whine = this.tone("sine", 0);
+    this.whine.osc.frequency.value = 3200;
+    const am = ctx.createGain();
+    this.whine.osc.disconnect();
+    this.whine.osc.connect(am).connect(this.whine.gain);
+    this.bpfo = ctx.createOscillator();
+    const depth = ctx.createGain();
+    depth.gain.value = 0.5;
+    this.bpfo.connect(depth).connect(am.gain);
+    this.bpfo.start();
+  }
+
+  makeBuffer(seconds, sample) {
+    const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * seconds, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let n = 0; n < data.length; n++) data[n] = sample(n);
+    return buf;
+  }
+
+  makeCrackleBuffer() {
+    const buf = this.makeBuffer(2, () => 0);
+    const data = buf.getChannelData(0);
+    for (let k = 0; k < 400; k++) {
+      const start = Math.floor(Math.random() * (data.length - 400));
+      const amp = 0.3 + Math.random() * 0.7;
+      for (let n = 0; n < 400; n++) data[start + n] += amp * (Math.random() * 2 - 1) * Math.exp(-n / 40);
+    }
+    return buf;
+  }
+
+  filter(type, frequency, Q = 1) {
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = frequency;
+    f.Q.value = Q;
+    return f;
+  }
+
+  output(source, level, filter) {
+    const gain = this.ctx.createGain();
+    gain.gain.value = level;
+    (filter ? source.connect(filter) : source).connect(gain).connect(this.master);
+    return gain;
+  }
+
+  tone(type, level, filter) {
+    const osc = this.ctx.createOscillator();
+    osc.type = type;
+    const gain = this.output(osc, level, filter);
+    osc.start();
+    return { osc, gain };
+  }
+
+  loop(buffer, level, filter) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const gain = this.output(src, level, filter);
+    src.start();
+    return { gain };
+  }
+
+  set(param, value, seconds = 0.08) {
+    param.setTargetAtTime(value, this.ctx.currentTime, seconds);
+  }
+
+  update(i) {
+    const rpm = S.speed_rpm[i];
+    const s = rpm / META.rated_speed_rpm;
+    const hz = rpm / 60;
+    const offBep = Math.abs(S.flow_m3h[i] / (META.bep_flow_m3h * s) - 1);
+    const bearing = Math.min(1, Math.max(0, S.temp_drift_c[i] / META.failure_drift_c));
+
+    this.set(this.hum.osc.frequency, MOTOR_HUM_HZ_AT_RATED * s);
+    this.set(this.hum2.osc.frequency, 2 * MOTOR_HUM_HZ_AT_RATED * s);
+    this.set(this.shaft.osc.frequency, hz);
+    this.set(this.shaft.gain.gain, 0.04 + 0.02 * S.vib_mms[i]);
+    this.set(this.blade.osc.frequency, VANES * hz);
+    this.set(this.blade.gain.gain, 0.03 + 0.12 * offBep);
+    this.set(this.flow.gain.gain, 0.04 * (S.flow_m3h[i] / META.bep_flow_m3h) ** 2);
+    this.set(this.crackle.gain.gain, 0.9 * cavitationIntensity(i));
+    this.set(this.bpfo.frequency, BPFO_PER_REV * hz);
+    this.set(this.whine.gain.gain, 0.1 * bearing);
+    this.set(this.grind.gain.gain, 0.3 * bearing);
+  }
+
+  chime(level) {
+    const notes = { info: [523], warning: [587, 587], serious: [740, 554], critical: [880, 660, 880, 660] }[level];
+    notes.forEach((f, k) => {
+      const t = this.ctx.currentTime + k * 0.18;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.frequency.value = f;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.25, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(g).connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
+  }
+
+  eventsBetween(from, to) {
+    for (const e of EVENTS) if (e.row > from && e.row <= to) this.chime(e.level);
+  }
+}
+
+const HEALTH_ALARM = 100 * (1 - 0.85 * 0.45);
+const DIAGNOSIS = {
+  normal: ["Normal", "good"],
+  cavitation_risk: ["Cavitation risk", "critical"],
+  bearing_degradation: ["Bearing degradation", "serious"],
+  hydraulic_restriction: ["Hydraulic restriction", "serious"],
+};
+
+function timeAt(i) {
+  return new Date(START_MS + i * META.step_minutes * 60000).toISOString().slice(0, 16).replace("T", " ");
+}
+
+function warningSince(i) {
+  while (i > 0 && DATA.early_warning[i - 1] === 1) i--;
+  return i;
+}
+
+function setTile(id, value, sub, level) {
+  const el = document.getElementById(id);
+  el.className = `tile ${level}`;
+  el.querySelector(".value").textContent = value;
+  el.querySelector(".sub").textContent = sub;
+}
+
+function updateStatus(i) {
+  const h = S.health_index[i];
+  setTile("t-health", h.toFixed(0), h < HEALTH_ALARM ? `below alarm line (${HEALTH_ALARM.toFixed(0)})` : h < 85 ? "degraded" : "healthy",
+    h < HEALTH_ALARM ? "critical" : h < 85 ? "warning" : "good");
+
+  const [diag, diagLevel] = DIAGNOSIS[DATA.diagnostic_state[i]];
+  setTile("t-diag", diag, "instant fault scoring", diagLevel);
+
+  const warning = DATA.early_warning[i] === 1;
+  setTile("t-warn", warning ? "ACTIVE" : "Clear",
+    warning ? `since ${timeAt(warningSince(i))}` : `drift ${S.temp_drift_c[i].toFixed(1)} °C (limit ${META.drift_threshold_c})`,
+    warning ? "warning" : "good");
+
+  const rul = DATA.rul_days[i];
+  if (rul === null) {
+    setTile("t-rul", "—", warning ? "collecting 12 h of trend" : "no active warning", "");
+  } else if (rul === 0) {
+    setTile("t-rul", "Limit reached", `drift ≥ ${META.failure_drift_c} °C: change bearing`, "critical");
+  } else {
+    setTile("t-rul", `${rul.toFixed(1)} days`, `forecast limit ≈ ${timeAt(i + Math.round(rul * READINGS_PER_DAY)).slice(0, 10)}`,
+      rul < 3 ? "critical" : "serious");
+  }
+
+  const learning = i / READINGS_PER_DAY < BASELINE_DAYS;
+  const flags = live ? live.twin.flags || [] : META.validation_flags;
+  setTile("t-valid", learning ? "Learning" : flags.length ? "Suspect" : "OK",
+    learning ? `baseline days 0–${BASELINE_DAYS}` : flags.length ? flags.join(", ") : "instruments agree with model",
+    learning ? "" : flags.length ? "warning" : "good");
+}
+
+const logList = document.getElementById("log-list");
+let shownEvents = -1;
+function updateLog(i) {
+  const visible = EVENTS.filter((e) => e.row <= i);
+  if (visible.length === shownEvents) return;
+  shownEvents = visible.length;
+  logList.innerHTML = visible.length
+    ? visible.slice().reverse().map((e) =>
+        `<li><time>${e.time.slice(5, 10)}<br>${e.time.slice(11)}</time><span><span class="lvl ${e.level}">${e.level}</span>${e.text}</span></li>`).join("")
+    : `<li><time></time><span>No events yet</span></li>`;
+}
+
+const TREND_WINDOW = READINGS_PER_DAY;
+const TRENDS = [
+  { id: "tr-drift", series: [["temp_drift_c", "#257de0"]], ref: META.drift_threshold_c, refLabel: "warning" },
+  { id: "tr-vib", series: [["vib_mms", "#257de0"]], ref: META.iso_vib_alarm_mms, refLabel: "ISO C/D" },
+  { id: "tr-head", series: [["exp_head_m", "#9aa0a6"], ["head_m", "#257de0"]] },
+];
+
+function drawTrend(t, i) {
+  const c = document.getElementById(t.id);
+  const ratio = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * ratio) || c.height !== Math.round(h * ratio)) {
+    c.width = Math.round(w * ratio);
+    c.height = Math.round(h * ratio);
+  }
+  const g = c.getContext("2d");
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.clearRect(0, 0, w, h);
+
+  const from = Math.max(0, i - TREND_WINDOW + 1);
+  const values = t.series.flatMap(([key]) => S[key].slice(from, i + 1));
+  if (t.ref !== undefined) values.push(t.ref);
+  let lo = Math.min(...values), hi = Math.max(...values);
+  const pad = (hi - lo) * 0.15 || 1;
+  lo -= pad; hi += pad;
+  const left = 34, right = 6, top = 6, bottom = 14;
+  const x = (k) => left + ((k - (i - TREND_WINDOW + 1)) / (TREND_WINDOW - 1)) * (w - left - right);
+  const y = (v) => top + (1 - (v - lo) / (hi - lo)) * (h - top - bottom);
+
+  g.font = "10px Segoe UI, system-ui, sans-serif";
+  g.fillStyle = "#5c6066";
+  g.strokeStyle = "#e7e9ec";
+  g.lineWidth = 1;
+  for (const v of [lo + pad, (lo + hi) / 2, hi - pad]) {
+    g.beginPath(); g.moveTo(left, y(v)); g.lineTo(w - right, y(v)); g.stroke();
+    g.fillText(v.toFixed(1), 2, y(v) + 3);
+  }
+  g.fillText("−24 h", left, h - 2);
+  g.fillText("now", w - right - 18, h - 2);
+
+  if (t.ref !== undefined) {
+    g.setLineDash([4, 3]);
+    g.strokeStyle = "#5c6066";
+    g.beginPath(); g.moveTo(left, y(t.ref)); g.lineTo(w - right, y(t.ref)); g.stroke();
+    g.setLineDash([]);
+    g.fillText(t.refLabel, w - right - g.measureText(t.refLabel).width, y(t.ref) - 3);
+  }
+
+  g.lineWidth = 2;
+  for (const [key, colour] of t.series) {
+    g.strokeStyle = colour;
+    g.beginPath();
+    for (let k = from; k <= i; k++) k === from ? g.moveTo(x(k), y(S[key][k])) : g.lineTo(x(k), y(S[key][k]));
+    g.stroke();
+  }
+}
+
+function updatePanels(i) {
+  updateStatus(i);
+  updateLog(i);
+  for (const t of TRENDS) drawTrend(t, i);
+}
+
+let sound = null;
+const soundBtn = document.getElementById("sound");
+const volume = document.getElementById("volume");
+soundBtn.addEventListener("click", async () => {
+  if (!sound) sound = new PumpSound();
+  else if (sound.ctx.state === "running") await sound.ctx.suspend();
+  else await sound.ctx.resume();
+  const on = sound.ctx.state === "running";
+  sound.master.gain.value = on ? soundLevel() : 0;
+  if (on) sound.update(current);
+  soundBtn.textContent = on ? "🔊 Sound on" : "🔇 Sound off";
+});
+function soundLevel() {
+  return playing ? Number(volume.value) : 0;
+}
+function fadeSound() {
+  if (sound) sound.set(sound.master.gain, soundLevel(), 0.35);
+}
+volume.addEventListener("input", fadeSound);
+
+let current = 0;
+function applyReading(i, fromPlayback = false) {
+  if (sound) {
+    if (fromPlayback) sound.eventsBetween(current, i);
+    sound.update(i);
+  }
+  current = i;
+  updateGauges(i);
+  updatePanels(i);
+  MAT.bearing.color.copy(bearingColour(S.temp_drift_c[i]));
+  const day = i / READINGS_PER_DAY;
+  document.getElementById("baseline-badge").hidden = day >= BASELINE_DAYS;
+  const t = new Date(META.start.replace(" ", "T") + "Z");
+  t.setUTCMinutes(t.getUTCMinutes() + i * META.step_minutes);
+  document.getElementById("clock").textContent = t.toISOString().slice(0, 16).replace("T", " ");
+  document.getElementById("day-label").textContent = `Day ${day.toFixed(1)}`;
+  timeline.value = i;
+}
+
+let spin = 0;
+function animatePump(dt) {
+  const i = current;
+  spin += ((playing ? 1 : 0) - spin) * Math.min(1, dt * 2.5);
+  rotor.rotation.x += spin * (S.speed_rpm[i] / META.rated_speed_rpm) * VISUAL_REV_PER_S_AT_RATED * Math.PI * 2 * dt;
+
+  const shake = spin * Math.max(0, S.vib_mms[i] - 2.0) * SHAKE_M_PER_MMS * 0.5;
+  const t = performance.now() / 1000;
+  pump.position.set(Math.sin(t * 2 * Math.PI * SHAKE_HZ) * shake, Math.sin(t * 2 * Math.PI * SHAKE_HZ * 1.3 + 1) * shake, 0);
+
+  const intensity = spin > 0.5 ? cavitationIntensity(i) : 0;
+  bubbles.forEach((b, k) => {
+    const active = k < BUBBLES * intensity;
+    b.userData.life += dt * (0.8 + (k % 5) * 0.15);
+    if (b.userData.life > 1) b.userData.life = 0;
+    const life = b.userData.life;
+    const a = k * 2.399;
+    b.visible = active;
+    const r = 0.22 + life * 0.36;
+    b.position.set(1.74 + Math.sin(life * Math.PI) * 0.06, AXIS_Y + Math.cos(a + life) * r, Math.sin(a + life) * r);
+    b.scale.setScalar(1.2 - life * 0.9);
+  });
+}
+
+const timeline = document.getElementById("timeline");
+const playBtn = document.getElementById("play");
+const speedSel = document.getElementById("speed");
+timeline.max = ROWS - 1;
+
+let playing = false;
+let cursor = 0;
+playBtn.addEventListener("click", () => {
+  if (!playing && !live && cursor >= ROWS - 1) cursor = 0;
+  playing = !playing;
+  playBtn.textContent = playing ? "❚❚ Pause" : !live && cursor >= ROWS - 1 ? "↺ Replay" : "▶ Play";
+  fadeSound();
+});
+timeline.addEventListener("input", () => {
+  cursor = Math.min(Number(timeline.value), ROWS - 1);
+  applyReading(cursor);
+});
+
+const LIVE_SERIES = ["speed_rpm", "flow_m3h", "suction_bar", "discharge_bar", "head_m", "exp_head_m", "shaft_power_kw",
+  "bearing_temp_c", "exp_bearing_temp_c", "vib_mms", "ambient_temp_c", "health_index", "temp_drift_c"];
+let live = null;
+
+function startLive() {
+  const data = { series: Object.fromEntries(LIVE_SERIES.map((k) => [k, []])), diagnostic_state: [], early_warning: [], rul_days: [], events: [] };
+  live = { data, twin: new PumpTwin.LiveTwin(), plant: new PumpTwin.LivePlant() };
+  liveStep();
+}
+
+function liveStep() {
+  const { data, twin, plant } = live;
+  const { reading, events } = plant.next();
+  const row = twin.rows;
+  for (const e of events) data.events.push({ ...e, row });
+  const known = twin.events.length;
+  const verdict = twin.push(reading);
+  data.events.push(...twin.events.slice(known));
+  for (const k of LIVE_SERIES) data.series[k].push(k in verdict ? verdict[k] : reading[k]);
+  data.diagnostic_state.push(verdict.diagnostic_state);
+  data.early_warning.push(verdict.early_warning);
+  data.rul_days.push(verdict.rul_days);
+  if (twin.limitReached) plant.replaceBearing();
+  for (const e of data.events) if (!e.time) e.time = timeAt(e.row);
+  ROWS = data.diagnostic_state.length;
+  timeline.max = Math.max(ROWS, LIVE_SCALE_ROWS) - 1;
+}
+
+function setMode(mode) {
+  if (playing) playBtn.click();
+  live = null;
+  if (mode === "live") startLive();
+  DATA = live ? live.data : REPLAY;
+  S = DATA.series;
+  EVENTS = live ? live.data.events : REPLAY_EVENTS;
+  ROWS = DATA.diagnostic_state.length;
+  timeline.max = live ? Math.max(ROWS, LIVE_SCALE_ROWS) - 1 : ROWS - 1;
+  shownEvents = -1;
+  cursor = 0;
+  current = 0;
+  applyReading(0);
+  playBtn.textContent = "▶ Play";
+  document.getElementById("mode-replay").setAttribute("aria-pressed", String(mode === "replay"));
+  document.getElementById("mode-live").setAttribute("aria-pressed", String(mode === "live"));
+}
+document.getElementById("mode-replay").addEventListener("click", () => setMode("replay"));
+document.getElementById("mode-live").addEventListener("click", () => setMode("live"));
+
+const PARTS = [
+  ["Electric motor", -1.35, AXIS_Y + 0.78, 0],
+  ["Coupling", -0.39, AXIS_Y + 0.22, 0.1],
+  ["Bearing housing", 0.55, AXIS_Y + 0.75, 0],
+  ["Shaft", 1.05, AXIS_Y + 0.12, 0.08],
+  ["Impeller", 1.72, AXIS_Y + 0.1, 0.42],
+  ["Volute casing", 1.62, AXIS_Y - 0.55, 0.45],
+  ["Suction nozzle", 2.65, AXIS_Y + 0.35, 0],
+  ["Discharge nozzle", 1.62, AXIS_Y + 1.45, 0],
+  ["Baseplate", -0.2, 0.15, 0.65],
+];
+const labelBox = document.getElementById("part-labels");
+const labelEls = PARTS.map(([name]) => {
+  const el = document.createElement("div");
+  el.className = "part-label";
+  el.textContent = name;
+  labelBox.appendChild(el);
+  return el;
+});
+const labelsBtn = document.getElementById("labels-btn");
+let showLabels = true;
+labelsBtn.addEventListener("click", () => {
+  showLabels = !showLabels;
+  labelBox.hidden = !showLabels;
+  labelsBtn.textContent = showLabels ? "🏷 Labels on" : "🏷 Labels off";
+  labelsBtn.setAttribute("aria-pressed", String(showLabels));
+});
+
+const anchor = new THREE.Vector3();
+function placeLabels() {
+  if (!showLabels) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  PARTS.forEach(([, x, y, z], k) => {
+    anchor.set(x, y, z).project(camera);
+    const el = labelEls[k];
+    el.style.display = anchor.z > 1 ? "none" : "";
+    el.style.left = `${((anchor.x + 1) / 2) * w}px`;
+    el.style.top = `${((1 - anchor.y) / 2) * h - 4}px`;
+  });
+}
+
+function resize() {
+  const { clientWidth: w, clientHeight: h } = canvas.parentElement;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  for (const t of TRENDS) drawTrend(t, current);
+}
+window.addEventListener("resize", resize);
+resize();
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (playing) {
+    cursor += Number(speedSel.value) * dt;
+    if (live) while (ROWS - 1 < Math.floor(cursor)) liveStep();
+    else cursor = Math.min(ROWS - 1, cursor);
+    if (Math.floor(cursor) !== current) applyReading(Math.floor(cursor), true);
+    if (!live && cursor >= ROWS - 1) playBtn.click();
+  }
+  animatePump(dt);
+  controls.update();
+  renderer.render(scene, camera);
+  placeLabels();
+  requestAnimationFrame(frame);
+}
+applyReading(0);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
