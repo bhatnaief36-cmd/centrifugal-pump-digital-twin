@@ -6,7 +6,7 @@ It watches the pump's sensors, compares each reading with what the physics says 
 
 > Built step by step as a career-switch portfolio project. The plant data is **simulated**: see [Limitations](#limitations).
 
-**▶ [Open the live 3D dashboard](https://bhatnaief36-cmd.github.io/centrifugal-pump-digital-twin/dashboard/)**: press Play, or switch to *Live simulation* for random faults.
+**▶ [Open the live 3D dashboard](https://bhatnaief36-cmd.github.io/centrifugal-pump-digital-twin/dashboard/)**: press Play, switch to *Live simulation* for random faults, or *Training* to diagnose a hidden fault yourself.
 
 ![Dashboard on day 26.5: bearing degradation active, with a remaining-life forecast](images/dashboard.png)
 
@@ -23,6 +23,7 @@ It watches the pump's sensors, compares each reading with what the physics says 
 | Robustness test | `robustness_test.py` | Re-runs the twin under 10 scenarios: noise, sensor drift and bias, missing data, a fresh random seed |
 | Charts | `plot_telemetry.py`, `plot_pipeline.py` | Telemetry and full-pipeline charts |
 | Dashboard | `export_dashboard_data.py`, `dashboard/` | 3D pump (three.js) with gauges, status tiles, trends, event log, synthesised pump sound, and a live random-fault simulation |
+| Training mode | `dashboard/` (*Training* button) | Instructor-led or self-study fault scenarios (cavitation, bearing wear, faulty instrument, no fault). The twin's verdicts are hidden; the trainee diagnoses from raw readings, sound and the 3D pump, then picks the fault and the action, and gets feedback |
 
 ## Results on the 30-day dataset
 
@@ -68,7 +69,7 @@ In a real plant, sensor data would come from a historian (e.g. via OPC UA) inste
 
 - [x] Model mismatch in the simulated plant, with commissioning calibration
 - [ ] Test on public bearing datasets
-- [ ] **Training mode**: an instructor triggers a fault, a trainee diagnoses it from the dashboard
+- [x] **Training mode**: an instructor picks a fault (or self-study picks one at random), a trainee diagnoses it from the dashboard
 - [ ] **Competency assessment**: score diagnosis, time to detect and action; record it as evidence
 - [ ] Competency matrix linking scenarios to operator competencies
 - [ ] More scenarios, e.g. compressor surge (`compressor_twin_physics.py`, in progress)

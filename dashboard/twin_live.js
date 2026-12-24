@@ -200,13 +200,24 @@
   const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
   const uniform = (lo, hi) => lo + Math.random() * (hi - lo);
 
+  const TRAINING_SCENARIOS = {
+    cavitation: { cavitation: { startDay: 4, hours: 10 }, answer: { fault: "cavitation", action: "restore_suction" } },
+    bearing: { wear: { startDay: 3.5, days: 3 }, answer: { fault: "bearing", action: "plan_bearing" } },
+    instrument: { sensorBias: { startDay: 4, tempC: 6 }, answer: { fault: "instrument", action: "check_instrument" } },
+    none: { answer: { fault: "none", action: "continue" } },
+  };
+
   class LivePlant {
-    constructor() {
+    constructor(scenario = null) {
       this.row = 0;
       this.holdLeft = 0;
       this.speedSet = SPEC.ratedSpeed;
       this.flowFraction = 1;
-      this.scheduleBearingWear(0);
+      this.scenario = scenario;
+      if (scenario) {
+        this.wearStart = scenario.wear ? scenario.wear.startDay : Infinity;
+        this.wearDays = scenario.wear ? scenario.wear.days : 1;
+      } else this.scheduleBearingWear(0);
       this.cav = null;
       this.replaceAt = null;
     }
@@ -233,7 +244,10 @@
         this.speedSet = pick([1380, 1430, 1480]);
         this.flowFraction = pick([0.8, 0.92, 1.0, 1.08]);
       }
-      if (this.cav === null && day >= REFERENCE_DAYS && Math.random() < 1 / (8 * PER_DAY)) {
+      const scripted = this.scenario && this.scenario.cavitation;
+      if (scripted && this.row === Math.round(scripted.startDay * PER_DAY)) {
+        this.cav = { start: this.row, rows: Math.round(scripted.hours * 6) };
+      } else if (!this.scenario && this.cav === null && day >= REFERENCE_DAYS && Math.random() < 1 / (8 * PER_DAY)) {
         this.cav = { start: this.row, rows: Math.round(uniform(8, 14) * 6) };
       }
       let cav = 0;
@@ -262,6 +276,8 @@
       shaft += gaussian() * 0.8;
       temp += gaussian() * 0.6;
       vib = Math.max(vib + gaussian() * 0.12, 0);
+      const bias = this.scenario && this.scenario.sensorBias;
+      if (bias && day >= bias.startDay) temp += bias.tempC;
 
       this.row++;
       return {
@@ -275,5 +291,5 @@
     }
   }
 
-  root.PumpTwin = { LiveTwin, LivePlant };
+  root.PumpTwin = { LiveTwin, LivePlant, TRAINING_SCENARIOS };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -69,6 +69,17 @@
   #sound { min-width: 120px; }
   #volume { width: 90px; }
   #day-label { min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  body.training #status, body.training #log { visibility: hidden; }
+  body.training .gauge .sub, body.training #baseline-badge, body.training #scene-note { display: none; }
+  #training-card { position: absolute; left: 12px; top: 12px; width: 330px; max-height: calc(100% - 24px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 13px; }
+  #training-card h2 { font-size: 15px; margin: 0 0 6px; }
+  #training-card h3 { font-size: 13px; margin: 12px 0 4px; }
+  #training-card p { margin: 4px 0 8px; color: var(--ink-2); }
+  #training-card fieldset { border: 0; padding: 0; margin: 0 0 10px; }
+  #training-card legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+  #training-card fieldset label { display: block; padding: 2px 0; }
+  #training-card select { width: 100%; margin: 4px 0 8px; }
+  .result-ok { color: var(--good); } .result-bad { color: var(--crit); }
 </style>
 <script type="importmap">
 { "imports": {
@@ -83,6 +94,7 @@
   <div class="modes" role="group" aria-label="Data source">
     <button id="mode-replay" aria-pressed="true">Replay 30 days</button>
     <button id="mode-live" aria-pressed="false">Live simulation</button>
+    <button id="mode-training" aria-pressed="false">Training</button>
   </div>
   <span id="baseline-badge" class="badge">Baseline learning (days 0–3): verdicts not yet trusted</span>
   <span id="clock">—</span>
@@ -100,6 +112,40 @@
     <canvas id="scene"></canvas>
     <div id="part-labels"></div>
     <button id="labels-btn" aria-pressed="true">🏷 Labels on</button>
+    <div id="training-card" hidden>
+      <div data-view="setup">
+        <h2>Training mode</h2>
+        <p>The twin's verdicts are hidden. Diagnose from the raw readings, the sound and the 3D pump, like an operator.</p>
+        <h3>Instructor-led</h3>
+        <label for="tr-scenario">Scenario (keep it hidden from the trainee)</label>
+        <select id="tr-scenario">
+          <option value="cavitation">Cavitation</option>
+          <option value="bearing">Bearing wear</option>
+          <option value="instrument">Faulty instrument</option>
+          <option value="none">No fault</option>
+        </select>
+        <button id="tr-start-instructor">Start for trainee</button>
+        <h3>Self-study</h3>
+        <button id="tr-start-random">Start a random scenario</button>
+      </div>
+      <div data-view="running" hidden>
+        <h2>Scenario running</h2>
+        <p>Press Play. You are watching days 3 to 7 of this pump's life. A fault may start at any time, or not at all. Submit when you are sure.</p>
+        <button id="tr-open-answer">Submit diagnosis</button>
+      </div>
+      <form data-view="answer" id="tr-form" hidden novalidate>
+        <fieldset id="tr-faults"><legend>What is wrong?</legend></fieldset>
+        <fieldset id="tr-actions"><legend>What should be done?</legend></fieldset>
+        <p id="tr-error" class="result-bad" aria-live="polite"></p>
+        <button type="submit">Submit</button>
+        <button type="button" id="tr-back">Keep watching</button>
+      </form>
+      <div data-view="result" hidden>
+        <h2 id="tr-result-title"></h2>
+        <div id="tr-result"></div>
+        <button id="tr-again">New scenario</button>
+      </div>
+    </div>
     <div id="scene-note">Drag to rotate · scroll to zoom · impeller shown slowed down; shake and fault sounds exaggerated, for clarity</div>
   </div>
   <div id="gauges"></div>
@@ -322,9 +368,15 @@ function bearingColour(drift) {
   return t < 0.5 ? GREEN.clone().lerp(AMBER, t * 2) : AMBER.clone().lerp(RED, (t - 0.5) * 2);
 }
 
+function inTraining() {
+  return document.body.classList.contains("training");
+}
+
 function cavitationIntensity(i) {
+  const physical = Math.min(1, Math.max(0, (1.8 - S.suction_bar[i]) / 1.2));
+  if (inTraining()) return physical;
   if (DATA.diagnostic_state[i] !== "cavitation_risk") return 0;
-  return Math.min(1, Math.max(0.3, (1.8 - S.suction_bar[i]) / 1.2));
+  return Math.max(0.3, physical);
 }
 
 const VISUAL_REV_PER_S_AT_RATED = 1.2;
@@ -428,7 +480,7 @@ class PumpSound {
     const s = rpm / META.rated_speed_rpm;
     const hz = rpm / 60;
     const offBep = Math.abs(S.flow_m3h[i] / (META.bep_flow_m3h * s) - 1);
-    const bearing = Math.min(1, Math.max(0, S.temp_drift_c[i] / META.failure_drift_c));
+    const bearing = Math.min(1, Math.max(0, inTraining() ? (S.vib_mms[i] - 2.2) / 3.7 : S.temp_drift_c[i] / META.failure_drift_c));
 
     this.set(this.hum.osc.frequency, MOTOR_HUM_HZ_AT_RATED * s);
     this.set(this.hum2.osc.frequency, 2 * MOTOR_HUM_HZ_AT_RATED * s);
@@ -460,6 +512,7 @@ class PumpSound {
   }
 
   eventsBetween(from, to) {
+    if (inTraining()) return;
     for (const e of EVENTS) if (e.row > from && e.row <= to) this.chime(e.level);
   }
 }
@@ -536,6 +589,24 @@ const TRENDS = [
   { id: "tr-vib", series: [["vib_mms", "#257de0"]], ref: META.iso_vib_alarm_mms, refLabel: "ISO C/D" },
   { id: "tr-head", series: [["exp_head_m", "#9aa0a6"], ["head_m", "#257de0"]] },
 ];
+const TRAINING_TRENDS = [
+  { id: "tr-drift", series: [["bearing_temp_c", "#257de0"]], label: "Bearing temperature, last 24 h (°C)" },
+  TRENDS[1],
+  { id: "tr-head", series: [["head_m", "#257de0"]], label: "Head, last 24 h (m)" },
+];
+const trendLabels = Object.fromEntries(TRENDS.map((t) => {
+  const el = document.getElementById(t.id).previousElementSibling;
+  return [t.id, { el, normal: el.innerHTML }];
+}));
+function activeTrends() {
+  return inTraining() ? TRAINING_TRENDS : TRENDS;
+}
+function setTrendLabels() {
+  for (const t of TRAINING_TRENDS) {
+    const { el, normal } = trendLabels[t.id];
+    el.innerHTML = inTraining() && t.label ? t.label : normal;
+  }
+}
 
 function drawTrend(t, i) {
   const c = document.getElementById(t.id);
@@ -590,7 +661,7 @@ function drawTrend(t, i) {
 function updatePanels(i) {
   updateStatus(i);
   updateLog(i);
-  for (const t of TRENDS) drawTrend(t, i);
+  for (const t of activeTrends()) drawTrend(t, i);
 }
 
 let sound = null;
@@ -622,7 +693,7 @@ function applyReading(i, fromPlayback = false) {
   current = i;
   updateGauges(i);
   updatePanels(i);
-  MAT.bearing.color.copy(bearingColour(S.temp_drift_c[i]));
+  MAT.bearing.color.copy(bearingColour(inTraining() ? Math.max(0, S.bearing_temp_c[i] - 60) : S.temp_drift_c[i]));
   const day = i / READINGS_PER_DAY;
   document.getElementById("baseline-badge").hidden = day >= BASELINE_DAYS;
   const t = new Date(META.start.replace(" ", "T") + "Z");
@@ -678,9 +749,11 @@ const LIVE_SERIES = ["speed_rpm", "flow_m3h", "suction_bar", "discharge_bar", "h
   "bearing_temp_c", "exp_bearing_temp_c", "vib_mms", "ambient_temp_c", "health_index", "temp_drift_c"];
 let live = null;
 
-function startLive() {
+let training = null;
+
+function startLive(scenario = null) {
   const data = { series: Object.fromEntries(LIVE_SERIES.map((k) => [k, []])), diagnostic_state: [], early_warning: [], rul_days: [], events: [] };
-  live = { data, twin: new PumpTwin.LiveTwin(), plant: new PumpTwin.LivePlant() };
+  live = { data, twin: new PumpTwin.LiveTwin(), plant: new PumpTwin.LivePlant(scenario) };
   liveStep();
 }
 
@@ -696,15 +769,21 @@ function liveStep() {
   data.diagnostic_state.push(verdict.diagnostic_state);
   data.early_warning.push(verdict.early_warning);
   data.rul_days.push(verdict.rul_days);
-  if (twin.limitReached) plant.replaceBearing();
+  if (twin.limitReached && !training) plant.replaceBearing();
   for (const e of data.events) if (!e.time) e.time = timeAt(e.row);
   ROWS = data.diagnostic_state.length;
-  timeline.max = Math.max(ROWS, LIVE_SCALE_ROWS) - 1;
+  timeline.max = training ? training.endRow : Math.max(ROWS, LIVE_SCALE_ROWS) - 1;
 }
 
 function setMode(mode) {
   if (playing) playBtn.click();
   live = null;
+  training = null;
+  document.body.classList.toggle("training", mode === "training");
+  setTrendLabels();
+  trainingCard.hidden = mode !== "training";
+  if (mode === "training") showView("setup");
+  playBtn.disabled = mode === "training";
   if (mode === "live") startLive();
   DATA = live ? live.data : REPLAY;
   S = DATA.series;
@@ -718,9 +797,122 @@ function setMode(mode) {
   playBtn.textContent = "▶ Play";
   document.getElementById("mode-replay").setAttribute("aria-pressed", String(mode === "replay"));
   document.getElementById("mode-live").setAttribute("aria-pressed", String(mode === "live"));
+  document.getElementById("mode-training").setAttribute("aria-pressed", String(mode === "training"));
 }
 document.getElementById("mode-replay").addEventListener("click", () => setMode("replay"));
 document.getElementById("mode-live").addEventListener("click", () => setMode("live"));
+document.getElementById("mode-training").addEventListener("click", () => setMode("training"));
+
+const TRAINING_DAYS = 7;
+const FAULTS = { cavitation: "Cavitation", bearing: "Bearing wear", instrument: "Faulty instrument", none: "No fault" };
+const ACTIONS = {
+  restore_suction: "Raise suction pressure / reduce flow",
+  plan_bearing: "Plan a bearing replacement",
+  check_instrument: "Check / calibrate the instrument",
+  continue: "Continue normal monitoring",
+  stop_now: "Stop the pump immediately",
+};
+const LESSONS = {
+  cavitation: "Suction pressure fell, head dropped and vibration jumped together: the pump was starving for liquid. Restoring suction pressure or reducing flow stops it.",
+  bearing: "Bearing temperature and vibration rose together over days: friction from a wearing bearing. It is not an emergency yet, so plan the replacement.",
+  instrument: "Only the bearing temperature changed, in one step. Vibration, head and the pump's sound stayed normal. A real bearing problem would shake too, so check the sensor before acting.",
+  none: "Readings only moved with load changes and the daily temperature cycle. Inventing a fault costs as much trust as missing one.",
+};
+
+const trainingCard = document.getElementById("training-card");
+const trainingForm = document.getElementById("tr-form");
+const trError = document.getElementById("tr-error");
+function addChoices(fieldsetId, name, choices) {
+  const box = document.getElementById(fieldsetId);
+  for (const [value, text] of Object.entries(choices)) {
+    const label = document.createElement("label");
+    label.innerHTML = `<input type="radio" name="${name}" value="${value}" aria-describedby="tr-error"> ${text}`;
+    box.appendChild(label);
+  }
+}
+addChoices("tr-faults", "fault", FAULTS);
+addChoices("tr-actions", "action", ACTIONS);
+trainingForm.addEventListener("change", () => { trError.textContent = ""; });
+
+function showView(view) {
+  for (const el of trainingCard.querySelectorAll("[data-view]")) el.hidden = el.dataset.view !== view;
+  if (view === "answer") document.getElementById("tr-back").hidden = cursor >= training.endRow;
+}
+
+function startTraining(key, instructorLed) {
+  const scenario = PumpTwin.TRAINING_SCENARIOS[key];
+  const faultDay = (scenario.cavitation || scenario.wear || scenario.sensorBias || {}).startDay;
+  training = {
+    key, scenario, instructorLed,
+    endRow: TRAINING_DAYS * READINGS_PER_DAY - 1,
+    faultRow: faultDay === undefined ? null : Math.round(faultDay * READINGS_PER_DAY),
+  };
+  startLive(scenario);
+  while (ROWS < BASELINE_DAYS * READINGS_PER_DAY) liveStep();
+  DATA = live.data;
+  S = DATA.series;
+  EVENTS = live.data.events;
+  shownEvents = -1;
+  timeline.max = training.endRow;
+  cursor = ROWS - 1;
+  applyReading(cursor);
+  trainingForm.reset();
+  trError.textContent = "";
+  playBtn.disabled = false;
+  playBtn.textContent = "▶ Play";
+  showView("running");
+}
+document.getElementById("tr-start-instructor").addEventListener("click", () =>
+  startTraining(document.getElementById("tr-scenario").value, true));
+document.getElementById("tr-start-random").addEventListener("click", () => {
+  const keys = Object.keys(PumpTwin.TRAINING_SCENARIOS);
+  startTraining(keys[Math.floor(Math.random() * keys.length)], false);
+});
+document.getElementById("tr-open-answer").addEventListener("click", () => {
+  if (playing) playBtn.click();
+  showView("answer");
+});
+document.getElementById("tr-back").addEventListener("click", () => showView("running"));
+document.getElementById("tr-again").addEventListener("click", () => setMode("training"));
+
+function twinSummary(from, to) {
+  const states = DATA.diagnostic_state.slice(from, to + 1);
+  const said = [];
+  if (states.includes("cavitation_risk")) said.push("cavitation risk");
+  if (states.includes("bearing_degradation")) said.push("bearing degradation");
+  if (DATA.early_warning.slice(from, to + 1).includes(1)) said.push("a bearing early warning");
+  return said.length ? `The twin raised ${said.join(", ")}.` : "The twin raised nothing.";
+}
+
+trainingForm.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const fault = trainingForm.elements.fault.value;
+  const action = trainingForm.elements.action.value;
+  if (!fault || !action) {
+    trError.textContent = "Choose both what is wrong and what should be done.";
+    return;
+  }
+  if (playing) playBtn.click();
+  const answer = training.scenario.answer;
+  const faultOk = fault === answer.fault, actionOk = action === answer.action;
+  const row = current;
+  let timing;
+  if (training.faultRow === null) timing = `You watched ${((row - BASELINE_DAYS * READINGS_PER_DAY) / 6).toFixed(0)} h of operation.`;
+  else if (row < training.faultRow) timing = "You answered before the fault had started.";
+  else timing = `You answered ${((row - training.faultRow) / 6).toFixed(1)} h after the fault began.`;
+  const twin = twinSummary(BASELINE_DAYS * READINGS_PER_DAY, row);
+  const fooled = answer.fault === "instrument" && twin !== "The twin raised nothing." ? " It was fooled by the faulty sensor." : "";
+  const mark = (ok) => ok ? `<b class="result-ok">✓ correct</b>` : `<b class="result-bad">✗ incorrect</b>`;
+  document.getElementById("tr-result-title").textContent = faultOk && actionOk ? "Competent on this scenario" : "Not yet competent on this scenario";
+  document.getElementById("tr-result").innerHTML = `
+    <p>Scenario: <b>${FAULTS[answer.fault]}</b>${training.instructorLed ? " (instructor-led)" : " (self-study)"}</p>
+    <p>Fault: ${FAULTS[fault]} ${mark(faultOk)}${faultOk ? "" : ` (answer: ${FAULTS[answer.fault]})`}</p>
+    <p>Action: ${ACTIONS[action]} ${mark(actionOk)}${actionOk ? "" : ` (answer: ${ACTIONS[answer.action]})`}</p>
+    <p>${timing}</p>
+    <p>${LESSONS[answer.fault]}</p>
+    <p>${twin}${fooled}</p>`;
+  showView("result");
+});
 
 const PARTS = [
   ["Electric motor", -1.35, AXIS_Y + 0.78, 0],
@@ -768,7 +960,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  for (const t of TRENDS) drawTrend(t, current);
+  for (const t of activeTrends()) drawTrend(t, current);
 }
 window.addEventListener("resize", resize);
 resize();
@@ -779,10 +971,15 @@ function frame(now) {
   last = now;
   if (playing) {
     cursor += Number(speedSel.value) * dt;
+    if (training) cursor = Math.min(cursor, training.endRow);
     if (live) while (ROWS - 1 < Math.floor(cursor)) liveStep();
     else cursor = Math.min(ROWS - 1, cursor);
     if (Math.floor(cursor) !== current) applyReading(Math.floor(cursor), true);
     if (!live && cursor >= ROWS - 1) playBtn.click();
+    if (training && cursor >= training.endRow) {
+      playBtn.click();
+      if (trainingCard.querySelector('[data-view="running"]').hidden === false) showView("answer");
+    }
   }
   animatePump(dt);
   controls.update();
