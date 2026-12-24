@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,10 @@ SEED = 42
 
 BEARING_START_DAY = 15.0
 CAVITATION_WINDOWS_DAYS = [(7.25, 7.75), (22.0, 22.4)]
+
+
+def as_built_spec(datasheet: PumpSpec) -> PumpSpec:
+    return replace(datasheet, shutoff_head_m=66.6, bep_head_m=51.0, bep_efficiency=0.78, baseline_temp_rise_c=23.0)
 
 
 def build_operating_regimes(n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
@@ -40,7 +45,7 @@ def window_shape(t_days: np.ndarray, start: float, end: float) -> np.ndarray:
 def generate() -> pd.DataFrame:
     spec = PumpSpec()
     rng = np.random.default_rng(SEED)
-    twin = PumpPhysicsBaseline(spec)
+    plant = PumpPhysicsBaseline(as_built_spec(spec))
 
     n = DAYS * 24 * 60 // STEP_MIN
     timestamps = pd.date_range(START, periods=n, freq=f"{STEP_MIN}min")
@@ -54,9 +59,9 @@ def generate() -> pd.DataFrame:
     hour = (t_days % 1) * 24
     ambient = 35.0 + 7.0 * np.sin(2 * np.pi * (hour - 9) / 24) + rng.normal(0, 0.4, n)
 
-    head = twin.expected_head_m(flow, speed)
-    _, shaft_kw = twin.expected_powers_kw(flow, head, speed)
-    bearing_temp = twin.expected_bearing_temp_c(shaft_kw, speed, ambient)
+    head = plant.expected_head_m(flow, speed)
+    _, shaft_kw = plant.expected_powers_kw(flow, head, speed)
+    bearing_temp = plant.expected_bearing_temp_c(shaft_kw, speed, ambient)
     vib = spec.baseline_vib_mms * (speed / spec.rated_speed_rpm) ** 2
     suction = np.full(n, 2.4)
 
