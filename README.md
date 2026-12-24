@@ -6,6 +6,10 @@ It watches the pump's sensors, compares each reading with what the physics says 
 
 > Built step by step as a career-switch portfolio project. The plant data is **simulated**: see [Limitations](#limitations).
 
+**▶ [Open the live 3D dashboard](https://bhatnaief36-cmd.github.io/centrifugal-pump-digital-twin/dashboard/)**: press Play, or switch to *Live simulation* for random faults.
+
+![Dashboard on day 26.5: bearing degradation active, 2.2 days of remaining life forecast](images/dashboard.png)
+
 ## What it does
 
 | Stage | File | What it does |
@@ -26,6 +30,8 @@ It watches the pump's sensors, compares each reading with what the physics says 
 - **RUL forecast** settles on the actual failure day (28.6) from day 24 onwards, using no future data.
 - **Sensor validation** removed **2,160 false alarms** caused by a biased ambient-temperature sensor, and restored cavitation detection with a biased speed sensor (cavitation readings caught: 52 → 70, the same as with a healthy sensor).
 
+![Full pipeline: sensor validation, early warning and RUL over 30 days](images/pump_twin_pipeline.png)
+
 ## How to run
 
 ```bash
@@ -40,7 +46,7 @@ python plot_pipeline.py             # plots/pump_twin_pipeline.png
 python export_dashboard_data.py     # creates dashboard/pump_data.js
 ```
 
-Then open `dashboard/index.html` in a browser (it loads three.js from a CDN, so it needs internet access).
+Then open `dashboard/index.html` in a browser (it loads three.js from a CDN, so it needs internet access). The repository already includes a generated `dashboard/pump_data.js`, so the dashboard also works without running the scripts.
 
 ## Limitations
 
