@@ -24,6 +24,7 @@ It watches the pump's sensors, compares each reading with what the physics says 
 | Charts | `plot_telemetry.py`, `plot_pipeline.py` | Telemetry and full-pipeline charts |
 | Dashboard | `export_dashboard_data.py`, `dashboard/` | 3D pump (three.js) with gauges, status tiles, trends, event log, synthesised pump sound, and a live random-fault simulation |
 | Training mode | `dashboard/` (*Training* button) | Instructor-led or self-study fault scenarios (cavitation, bearing wear, faulty instrument, no fault). The twin's verdicts are hidden; the trainee diagnoses from raw readings, sound and the 3D pump, then picks the fault and the action, and gets feedback |
+| Competency matrix | [`docs/competency_matrix.md`](docs/competency_matrix.md) | Framework for an LNG control room operator: 10 areas, 26 competencies with performance criteria, assessment methods and 4 proficiency levels; shows which rows the simulator evidences |
 | Competency records | `dashboard/` (*Competency records* in training mode) | Each attempt is saved as evidence: trainee, assessor, mode, scenario, answers, result, hours from fault to diagnosis, and what the twin itself said. Stored in the browser; downloadable as CSV |
 
 ## Results on the 30-day dataset
@@ -72,7 +73,7 @@ In a real plant, sensor data would come from a historian (e.g. via OPC UA) inste
 - [ ] Test on public bearing datasets
 - [x] **Training mode**: an instructor picks a fault (or self-study picks one at random), a trainee diagnoses it from the dashboard
 - [x] **Competency assessment**: diagnosis, action and time to detect recorded as evidence, downloadable as CSV
-- [ ] Competency matrix linking scenarios to operator competencies
+- [x] [Competency matrix](docs/competency_matrix.md) for an LNG control room operator (10 areas, 26 competencies), linking simulator scenarios to the competencies they evidence
 - [ ] More scenarios, e.g. compressor surge (`compressor_twin_physics.py`, in progress)
 
 ## Built with
