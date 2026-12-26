@@ -78,7 +78,9 @@
   #training-card fieldset { border: 0; padding: 0; margin: 0 0 10px; }
   #training-card legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
   #training-card fieldset label { display: block; padding: 2px 0; }
-  #training-card select { width: 100%; margin: 4px 0 8px; }
+  #training-card select, #training-card input[type="text"] { width: 100%; margin: 4px 0 8px; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  #training-card table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 12px; }
+  #training-card th, #training-card td { text-align: left; padding: 3px 4px; border-top: 1px solid var(--line); }
   .result-ok { color: var(--good); } .result-bad { color: var(--crit); }
 </style>
 <script type="importmap">
@@ -116,6 +118,11 @@
       <div data-view="setup">
         <h2>Training mode</h2>
         <p>The twin's verdicts are hidden. Diagnose from the raw readings, the sound and the 3D pump, like an operator.</p>
+        <label for="tr-trainee">Trainee name</label>
+        <input id="tr-trainee" type="text" autocomplete="name" aria-describedby="tr-setup-error">
+        <label for="tr-assessor">Assessor name (instructor-led only)</label>
+        <input id="tr-assessor" type="text" aria-describedby="tr-setup-error">
+        <p id="tr-setup-error" class="result-bad" aria-live="polite"></p>
         <h3>Instructor-led</h3>
         <label for="tr-scenario">Scenario (keep it hidden from the trainee)</label>
         <select id="tr-scenario">
@@ -127,6 +134,8 @@
         <button id="tr-start-instructor">Start for trainee</button>
         <h3>Self-study</h3>
         <button id="tr-start-random">Start a random scenario</button>
+        <h3>Evidence</h3>
+        <button class="tr-show-records">Competency records</button>
       </div>
       <div data-view="running" hidden>
         <h2>Scenario running</h2>
@@ -144,6 +153,16 @@
         <h2 id="tr-result-title"></h2>
         <div id="tr-result"></div>
         <button id="tr-again">New scenario</button>
+        <button class="tr-show-records">Competency records</button>
+      </div>
+      <div data-view="records" hidden>
+        <h2>Competency records</h2>
+        <p>Saved in this browser only. Download the CSV to keep them or add them to a training records system.</p>
+        <div id="tr-records"></div>
+        <button id="tr-download">Download CSV</button>
+        <button id="tr-clear">Clear records</button>
+        <button id="tr-clear-confirm" class="result-bad" hidden>Confirm: delete all records</button>
+        <button id="tr-records-back">Back</button>
       </div>
     </div>
     <div id="scene-note">Drag to rotate · scroll to zoom · impeller shown slowed down; shake and fault sounds exaggerated, for clarity</div>
@@ -839,11 +858,11 @@ function showView(view) {
   if (view === "answer") document.getElementById("tr-back").hidden = cursor >= training.endRow;
 }
 
-function startTraining(key, instructorLed) {
+function startTraining(key, instructorLed, names) {
   const scenario = PumpTwin.TRAINING_SCENARIOS[key];
   const faultDay = (scenario.cavitation || scenario.wear || scenario.sensorBias || {}).startDay;
   training = {
-    key, scenario, instructorLed,
+    key, scenario, instructorLed, ...names,
     endRow: TRAINING_DAYS * READINGS_PER_DAY - 1,
     faultRow: faultDay === undefined ? null : Math.round(faultDay * READINGS_PER_DAY),
   };
@@ -862,11 +881,87 @@ function startTraining(key, instructorLed) {
   playBtn.textContent = "▶ Play";
   showView("running");
 }
-document.getElementById("tr-start-instructor").addEventListener("click", () =>
-  startTraining(document.getElementById("tr-scenario").value, true));
+const traineeInput = document.getElementById("tr-trainee");
+const assessorInput = document.getElementById("tr-assessor");
+const setupError = document.getElementById("tr-setup-error");
+for (const input of [traineeInput, assessorInput]) input.addEventListener("input", () => { setupError.textContent = ""; });
+function readNames(needAssessor) {
+  const trainee = traineeInput.value.trim(), assessor = assessorInput.value.trim();
+  if (!trainee) {
+    setupError.textContent = "Enter the trainee's name first.";
+    traineeInput.focus();
+    return null;
+  }
+  if (needAssessor && !assessor) {
+    setupError.textContent = "Enter the assessor's name for an instructor-led scenario.";
+    assessorInput.focus();
+    return null;
+  }
+  return { trainee, assessor: needAssessor ? assessor : "" };
+}
+document.getElementById("tr-start-instructor").addEventListener("click", () => {
+  const names = readNames(true);
+  if (names) startTraining(document.getElementById("tr-scenario").value, true, names);
+});
 document.getElementById("tr-start-random").addEventListener("click", () => {
+  const names = readNames(false);
+  if (!names) return;
   const keys = Object.keys(PumpTwin.TRAINING_SCENARIOS);
-  startTraining(keys[Math.floor(Math.random() * keys.length)], false);
+  startTraining(keys[Math.floor(Math.random() * keys.length)], false, names);
+});
+
+const RECORDS_KEY = "pumpTwin.competencyRecords";
+function loadRecords() {
+  try { return JSON.parse(localStorage.getItem(RECORDS_KEY)) || []; } catch { return []; }
+}
+function saveRecords() {
+  try { localStorage.setItem(RECORDS_KEY, JSON.stringify(records)); return true; } catch { return false; }
+}
+let records = loadRecords();
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const RECORD_COLUMNS = [
+  ["date", "Date (UTC)"], ["trainee", "Trainee"], ["assessor", "Assessor"], ["mode", "Mode"], ["scenario", "Scenario"],
+  ["diagnosedFault", "Diagnosed fault"], ["chosenAction", "Chosen action"], ["faultCorrect", "Fault correct"],
+  ["actionCorrect", "Action correct"], ["result", "Result"], ["detection", "Hours after fault began"], ["twinVerdict", "Twin verdict"],
+];
+
+let recordsReturnView = "setup";
+function renderRecords() {
+  const box = document.getElementById("tr-records");
+  box.innerHTML = records.length
+    ? `<table><thead><tr><th>Date</th><th>Trainee</th><th>Scenario</th><th>Result</th></tr></thead><tbody>${
+        records.slice().reverse().map((r) => `<tr><td>${escapeHtml(new Date(r.date).toLocaleString([], { dateStyle: "short", timeStyle: "short" }))}</td><td>${escapeHtml(r.trainee)}</td>`
+          + `<td>${escapeHtml(r.scenario)}</td><td class="${r.result === "Competent" ? "result-ok" : "result-bad"}">${escapeHtml(r.result)}</td></tr>`).join("")
+      }</tbody></table>`
+    : "<p>No records yet.</p>";
+  document.getElementById("tr-clear-confirm").hidden = true;
+  document.getElementById("tr-download").disabled = records.length === 0;
+  document.getElementById("tr-clear").disabled = records.length === 0;
+}
+for (const btn of trainingCard.querySelectorAll(".tr-show-records")) {
+  btn.addEventListener("click", () => {
+    recordsReturnView = btn.closest("[data-view]").dataset.view;
+    renderRecords();
+    showView("records");
+  });
+}
+document.getElementById("tr-records-back").addEventListener("click", () => showView(recordsReturnView));
+document.getElementById("tr-clear").addEventListener("click", () => { document.getElementById("tr-clear-confirm").hidden = false; });
+document.getElementById("tr-clear-confirm").addEventListener("click", () => {
+  records = [];
+  saveRecords();
+  renderRecords();
+});
+document.getElementById("tr-download").addEventListener("click", () => {
+  const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [RECORD_COLUMNS.map(([, title]) => cell(title)).join(",")]
+    .concat(records.map((r) => RECORD_COLUMNS.map(([key]) => cell(r[key])).join(",")));
+  const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `competency_records_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 });
 document.getElementById("tr-open-answer").addEventListener("click", () => {
   if (playing) playBtn.click();
@@ -903,14 +998,32 @@ trainingForm.addEventListener("submit", (ev) => {
   const twin = twinSummary(BASELINE_DAYS * READINGS_PER_DAY, row);
   const fooled = answer.fault === "instrument" && twin !== "The twin raised nothing." ? " It was fooled by the faulty sensor." : "";
   const mark = (ok) => ok ? `<b class="result-ok">✓ correct</b>` : `<b class="result-bad">✗ incorrect</b>`;
-  document.getElementById("tr-result-title").textContent = faultOk && actionOk ? "Competent on this scenario" : "Not yet competent on this scenario";
+  const competent = faultOk && actionOk;
+  records.push({
+    date: new Date().toISOString(),
+    trainee: training.trainee,
+    assessor: training.assessor || "(self-study)",
+    mode: training.instructorLed ? "Instructor-led" : "Self-study",
+    scenario: FAULTS[answer.fault],
+    diagnosedFault: FAULTS[fault],
+    chosenAction: ACTIONS[action],
+    faultCorrect: faultOk ? "Yes" : "No",
+    actionCorrect: actionOk ? "Yes" : "No",
+    result: competent ? "Competent" : "Not yet competent",
+    detection: training.faultRow === null ? "n/a (no fault)" : row < training.faultRow ? "answered before fault" : ((row - training.faultRow) / 6).toFixed(1),
+    twinVerdict: twin + fooled,
+  });
+  const saved = saveRecords();
+  document.getElementById("tr-result-title").textContent = competent ? "Competent on this scenario" : "Not yet competent on this scenario";
   document.getElementById("tr-result").innerHTML = `
+    <p>Trainee: <b>${escapeHtml(training.trainee)}</b>${training.instructorLed ? ` · assessor ${escapeHtml(training.assessor)}` : ""}</p>
     <p>Scenario: <b>${FAULTS[answer.fault]}</b>${training.instructorLed ? " (instructor-led)" : " (self-study)"}</p>
     <p>Fault: ${FAULTS[fault]} ${mark(faultOk)}${faultOk ? "" : ` (answer: ${FAULTS[answer.fault]})`}</p>
     <p>Action: ${ACTIONS[action]} ${mark(actionOk)}${actionOk ? "" : ` (answer: ${ACTIONS[answer.action]})`}</p>
     <p>${timing}</p>
     <p>${LESSONS[answer.fault]}</p>
-    <p>${twin}${fooled}</p>`;
+    <p>${twin}${fooled}</p>
+    <p>${saved ? `Saved as competency record #${records.length}.` : "<b class=\"result-bad\">This browser could not save the record.</b> Download the CSV from Competency records before closing the page."}</p>`;
   showView("result");
 });
 
