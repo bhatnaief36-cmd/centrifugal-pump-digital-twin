@@ -17,7 +17,13 @@ CAVITATION_WINDOWS_DAYS = [(7.25, 7.75), (22.0, 22.4)]
 
 
 def as_built_spec(datasheet: PumpSpec) -> PumpSpec:
-    return replace(datasheet, shutoff_head_m=66.6, bep_head_m=51.0, bep_efficiency=0.78, baseline_temp_rise_c=23.0)
+    return replace(
+        datasheet,
+        shutoff_head_m=66.6,
+        bep_head_m=51.0,
+        bep_efficiency=0.78,
+        baseline_temp_rise_c=23.0,
+    )
 
 
 def build_operating_regimes(n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
