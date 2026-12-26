@@ -202,6 +202,7 @@
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const REPLAY = window.PUMP_DATA;
 const META = REPLAY.meta;
@@ -248,33 +249,61 @@ function updateGauges(i) {
 const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#f6f7f8");
+scene.background = new THREE.Color("#eef0f2");
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
 camera.position.set(4.2, 2.8, 5.2);
 const controls = new OrbitControls(camera, canvas);
 controls.target.set(0.2, 0.6, 0);
 controls.enableDamping = true;
 
-scene.add(new THREE.HemisphereLight("#ffffff", "#9aa0a6", 1.6));
-const sun = new THREE.DirectionalLight("#ffffff", 1.6);
+scene.add(new THREE.HemisphereLight("#ffffff", "#8a9099", 0.5));
+const sun = new THREE.DirectionalLight("#ffffff", 2.2);
 sun.position.set(4, 8, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -4; sun.shadow.camera.right = 4;
+sun.shadow.camera.top = 4; sun.shadow.camera.bottom = -4;
+sun.shadow.bias = -0.0005;
+sun.shadow.radius = 4;
 scene.add(sun);
 
-const grid = new THREE.GridHelper(12, 24, "#cfd3d8", "#e3e6e9");
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: "#c9cdd1", roughness: 0.95 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(14, 28, "#b5bac0", "#bfc4c9");
+grid.position.y = 0.002;
 scene.add(grid);
 
-const metal = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.45, ...extra });
+const paint = (color, extra = {}) => new THREE.MeshPhysicalMaterial({ color, metalness: 0.15, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.35, ...extra });
+const metal = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: 0.32, ...extra });
 const MAT = {
-  base: metal("#4b5560"),
-  motor: metal("#2f6db5"),
-  steel: metal("#9aa3ab"),
-  dark: metal("#3a3f45"),
-  casing: metal("#a9b2ba", { transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
-  impeller: metal("#c48b3a"),
-  bearing: metal("#2e9e5b"),
-  pipe: metal("#7d868f"),
+  base: paint("#3d4650", { roughness: 0.6, clearcoat: 0.2 }),
+  motor: paint("#2563a8"),
+  steel: metal("#b9c0c7"),
+  dark: paint("#30353b", { roughness: 0.55 }),
+  casing: paint("#7f8a96", { transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }),
+  impeller: metal("#c9894a", { roughness: 0.35 }),
+  bearing: paint("#2e9e5b"),
+  pipe: paint("#8c949c", { metalness: 0.4, roughness: 0.4 }),
 };
+
+function addBoltRing(parent, x, y, z, radius, count, axis) {
+  for (let k = 0; k < count; k++) {
+    const a = (k / count) * Math.PI * 2;
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 6), MAT.steel);
+    if (axis === "x") {
+      bolt.rotation.z = Math.PI / 2;
+      bolt.position.set(x, y + Math.cos(a) * radius, z + Math.sin(a) * radius);
+    } else bolt.position.set(x + Math.cos(a) * radius, y, z + Math.sin(a) * radius);
+    parent.add(bolt);
+  }
+}
 
 function cylinderX(radius, length, material, segments = 40) {
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, segments), material);
@@ -372,6 +401,14 @@ pump.add(discharge);
 const dischargeFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.06, 32), MAT.steel);
 dischargeFlange.position.set(1.62, AXIS_Y + 1.35, 0);
 pump.add(dischargeFlange);
+addBoltRing(pump, 2.735, AXIS_Y, 0, 0.25, 8, "x");
+addBoltRing(pump, 1.62, AXIS_Y + 1.39, 0, 0.2, 8, "y");
+for (const x of [-2.1, -0.6, 0.9, 2.1]) for (const z of [-0.52, 0.52]) {
+  const anchor = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 6), MAT.steel);
+  anchor.position.set(x, 0.17, z);
+  pump.add(anchor);
+}
+pump.traverse((o) => { if (o.isMesh && o.material !== MAT.casing) { o.castShadow = true; o.receiveShadow = true; } });
 
 const BUBBLES = 90;
 const bubbleGeo = new THREE.SphereGeometry(0.055, 10, 10);
