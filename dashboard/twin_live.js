@@ -201,7 +201,7 @@
   const uniform = (lo, hi) => lo + Math.random() * (hi - lo);
 
   const TRAINING_SCENARIOS = {
-    cavitation: { cavitation: { startDay: 4, hours: 10 }, answer: { fault: "cavitation", action: "restore_suction" } },
+    cavitation: { cavitation: { startDay: 4, rampHours: 2 }, answer: { fault: "cavitation", action: "restore_suction" } },
     bearing: { wear: { startDay: 3.5, days: 3 }, answer: { fault: "bearing", action: "plan_bearing" } },
     instrument: { sensorBias: { startDay: 4, tempC: 6 }, answer: { fault: "instrument", action: "check_instrument" } },
     none: { answer: { fault: "none", action: "continue" } },
@@ -246,15 +246,18 @@
       }
       const scripted = this.scenario && this.scenario.cavitation;
       if (scripted && this.row === Math.round(scripted.startDay * PER_DAY)) {
-        this.cav = { start: this.row, rows: Math.round(scripted.hours * 6) };
+        this.cav = { start: this.row, rows: Math.round(scripted.rampHours * 6), persists: true };
       } else if (!this.scenario && this.cav === null && day >= REFERENCE_DAYS && Math.random() < 1 / (8 * PER_DAY)) {
         this.cav = { start: this.row, rows: Math.round(uniform(8, 14) * 6) };
       }
       let cav = 0;
       if (this.cav) {
         const phase = (this.row - this.cav.start) / this.cav.rows;
-        cav = phase <= 1 ? Math.sin(Math.PI * phase) : 0;
-        if (phase > 1) this.cav = null;
+        if (this.cav.persists) cav = Math.min(1, phase);
+        else {
+          cav = phase <= 1 ? Math.sin(Math.PI * phase) : 0;
+          if (phase > 1) this.cav = null;
+        }
       }
       const wear = clip((day - this.wearStart) / this.wearDays, 0, 1) ** 1.6;
 
