@@ -13,7 +13,10 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .playback { display: flex; align-items: center; gap: 10px; flex: none; }
+  .playback label { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+  #volume { width: 80px; }
   header h1 { font-size: 18px; margin: 0; font-weight: 600; }
   #clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ink-2); }
   .badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #fff4d6; color: #7a5600; border: 1px solid #f0d48a; }
@@ -98,6 +101,19 @@
     <button id="mode-live" aria-pressed="false">Live simulation</button>
     <button id="mode-training" aria-pressed="false">Training</button>
   </div>
+  <div class="playback" role="group" aria-label="Playback">
+    <button id="play">▶ Play</button>
+    <label>Speed
+      <select id="speed">
+        <option value="1">10 min / s</option>
+        <option value="6" selected>1 hour / s</option>
+        <option value="36">6 hours / s</option>
+        <option value="144">1 day / s</option>
+      </select>
+    </label>
+    <button id="sound">🔇 Sound off</button>
+    <input id="volume" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="Volume">
+  </div>
   <span id="baseline-badge" class="badge">Baseline learning (days 0–3): verdicts not yet trusted</span>
   <span id="clock">—</span>
 </header>
@@ -177,17 +193,6 @@
 </main>
 
 <footer>
-  <button id="play">▶ Play</button>
-  <label>Speed
-    <select id="speed">
-      <option value="1">10 min / s</option>
-      <option value="6" selected>1 hour / s</option>
-      <option value="36">6 hours / s</option>
-      <option value="144">1 day / s</option>
-    </select>
-  </label>
-  <button id="sound">🔇 Sound off</button>
-  <input id="volume" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="Volume">
   <input id="timeline" type="range" min="0" value="0" step="1">
   <span id="day-label">Day 0.0</span>
 </footer>
